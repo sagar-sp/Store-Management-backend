@@ -1,5 +1,5 @@
 const express = require("express");
-const authMiddleware = require("../middleware/authMiddleware");
+const { authenticateJWT, authorizeRoles } = require("../middleware/authMiddleware");
 const {
   getAllProducts,
   getProductById,
@@ -10,11 +10,11 @@ const {
 
 const router = express.Router();
 
-router.use(authMiddleware);
-router.get("/", getAllProducts);
-router.get("/:id", getProductById);
-router.post("/", createProduct);
-router.put("/:id", updateProduct);
-router.delete("/:id", deleteProduct);
+router.get("/", authenticateJWT, getAllProducts);
+router.get("/:id", authenticateJWT, getProductById);
+router.post("/", authenticateJWT, authorizeRoles("Admin", "Staff"), createProduct);
+router.put("/:id", authenticateJWT, authorizeRoles("Admin", "Staff"), updateProduct);
+router.delete("/:id", authenticateJWT, authorizeRoles("Admin"), deleteProduct);
+
 
 module.exports = router;

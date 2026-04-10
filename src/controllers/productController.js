@@ -1,9 +1,45 @@
 const pool = require("../config/db");
 
-const getAllProducts = async (_req, res) => {
+const getAllProducts = async (req, res) => {
   try {
-    const [products] = await pool.query("SELECT * FROM products ORDER BY id DESC");
-    res.json(products);
+    const { search, category_id, page = 1, limit = 10 } = req.query;
+    const offset = (page - 1) * limit;
+    
+    let query = `
+      SELECT p.*, c.name as category_name 
+      FROM products p 
+      LEFT JOIN categories c ON p.category_id = c.id 
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (search) {
+      query += " AND (p.name LIKE ? OR p.description LIKE ?)";
+      params.push(`%${search}%`, `%${search}%`);
+    }
+
+    if (category_id) {
+      query += " AND p.category_id = ?";
+      params.push(category_id);
+    }
+
+    query += " ORDER BY p.id DESC LIMIT ? OFFSET ?";
+    params.push(Number(limit), Number(offset));
+
+    const [products] = await pool.query(query, params);
+    
+    const [countResult] = await pool.query("SELECT COUNT(*) as total FROM products");
+    const total = countResult[0].total;
+
+    res.json({
+      products,
+      pagination: {
+        total,
+        page: Number(page),
+        limit: Number(limit),
+        totalPages: Math.ceil(total / limit)
+      }
+    });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch products.", error: error.message });
   }
@@ -12,7 +48,13 @@ const getAllProducts = async (_req, res) => {
 const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
-    const [products] = await pool.query("SELECT * FROM products WHERE id = ?", [id]);
+    const [products] = await pool.query(`
+      SELECT p.*, c.name as category_name 
+      FROM products p 
+      LEFT JOIN categories c ON p.category_id = c.id 
+      WHERE p.id = ?
+    `, [id]);
+    
     if (!products.length) {
       return res.status(404).json({ message: "Product not found." });
     }
@@ -24,14 +66,14 @@ const getProductById = async (req, res) => {
 
 const createProduct = async (req, res) => {
   try {
-    const { name, category, price, stock } = req.body;
-    if (!name || price === undefined || stock === undefined) {
-      return res.status(400).json({ message: "Name, price and stock are required." });
+    const { name, category_id, price, cost_price, stock_quantity, low_stock_threshold, description, image_url } = req.body;
+    if (!name || price === undefined || stock_quantity === undefined) {
+      return res.status(400).json({ message: "Name, price and stock quantity are required." });
     }
 
     const [result] = await pool.query(
-      "INSERT INTO products (name, category, price, stock) VALUES (?, ?, ?, ?)",
-      [name, category || null, Number(price), Number(stock)]
+      "INSERT INTO products (name, category_id, price, cost_price, stock_quantity, low_stock_threshold, description, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [name, category_id || null, Number(price), Number(cost_price || 0), Number(stock_quantity), Number(low_stock_threshold || 10), description, image_url]
     );
 
     res.status(201).json({
@@ -46,10 +88,11 @@ const createProduct = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category, price, stock } = req.body;
+    const { name, category_id, price, cost_price, stock_quantity, low_stock_threshold, description, image_url } = req.body;
+    
     const [result] = await pool.query(
-      "UPDATE products SET name = ?, category = ?, price = ?, stock = ? WHERE id = ?",
-      [name, category || null, Number(price), Number(stock), id]
+      "UPDATE products SET name = ?, category_id = ?, price = ?, cost_price = ?, stock_quantity = ?, low_stock_threshold = ?, description = ?, image_url = ? WHERE id = ?",
+      [name, category_id || null, Number(price), Number(cost_price || 0), Number(stock_quantity), Number(low_stock_threshold || 10), description, image_url, id]
     );
 
     if (!result.affectedRows) {
@@ -73,5 +116,6 @@ const deleteProduct = async (req, res) => {
     res.status(500).json({ message: "Failed to delete product.", error: error.message });
   }
 };
+
 
 module.exports = { getAllProducts, getProductById, createProduct, updateProduct, deleteProduct };

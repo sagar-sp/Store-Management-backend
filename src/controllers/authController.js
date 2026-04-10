@@ -24,10 +24,11 @@ const signup = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
       "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
-      [name, email, hashedPassword, "user"]
+      [name, email, hashedPassword, "Staff"]
     );
 
-    const user = { id: result.insertId, name, email, role: "user" };
+    const user = { id: result.insertId, name, email, role: "Staff" };
+
     const token = createToken(user);
     res.status(201).json({ message: "Signup successful.", user, token });
   } catch (error) {
