@@ -1,44 +1,76 @@
-CREATE DATABASE IF NOT EXISTS store_db;
-USE store_db;
+-- 0. Cleanup
+DROP TABLE IF EXISTS inventory_logs CASCADE;
+DROP TABLE IF EXISTS order_items CASCADE;
+DROP TABLE IF EXISTS orders CASCADE;
+DROP TABLE IF EXISTS products CASCADE;
+DROP TABLE IF EXISTS categories CASCADE;
+DROP TABLE IF EXISTS customers CASCADE;
+DROP TABLE IF EXISTS users CASCADE;
 
--- Clear existing tables for a clean migration (Development only)
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS inventory_logs;
-DROP TABLE IF EXISTS order_items;
-DROP TABLE IF EXISTS orders;
-DROP TABLE IF EXISTS products;
-DROP TABLE IF EXISTS categories;
-DROP TABLE IF EXISTS customers;
-DROP TABLE IF EXISTS users;
-SET FOREIGN_KEY_CHECKS = 1;
+-- 0.1 Types (Enums)
+DO $$ BEGIN
+    CREATE TYPE user_role AS ENUM ('Admin', 'Staff', 'Customer');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE user_status AS ENUM ('Active', 'Inactive');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE payment_method_type AS ENUM ('Cash', 'Online', 'Card');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE payment_status_type AS ENUM ('Pending', 'Paid', 'Failed');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE order_status_type AS ENUM ('Pending', 'Completed', 'Cancelled');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE TYPE log_reason_type AS ENUM ('Sale', 'Restock', 'Adjustment', 'Return');
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 
 -- 1. Users Table
-CREATE TABLE IF NOT EXISTS users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE users (
+  id SERIAL PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(120) NOT NULL UNIQUE,
   password VARCHAR(255) NOT NULL,
-  role ENUM('Admin', 'Staff', 'Customer') DEFAULT 'Staff',
-  status ENUM('Active', 'Inactive') DEFAULT 'Active',
+  role user_role DEFAULT 'Staff',
+  status user_status DEFAULT 'Active',
   profile_image VARCHAR(255) NULL,
   reset_token VARCHAR(255) NULL,
-  reset_token_expiry DATETIME NULL,
+  reset_token_expiry TIMESTAMP NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 2. Categories Table
-CREATE TABLE IF NOT EXISTS categories (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE categories (
+  id SERIAL PRIMARY KEY,
   name VARCHAR(100) NOT NULL UNIQUE,
   description TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 3. Products Table
-CREATE TABLE IF NOT EXISTS products (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE products (
+  id SERIAL PRIMARY KEY,
   name VARCHAR(150) NOT NULL,
   category_id INT,
   description TEXT,
@@ -48,13 +80,13 @@ CREATE TABLE IF NOT EXISTS products (
   low_stock_threshold INT DEFAULT 10,
   image_url VARCHAR(255) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
 );
 
--- 4. Customers Table (Distinct from users if needed, or linked)
-CREATE TABLE IF NOT EXISTS customers (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+-- 4. Customers Table 
+CREATE TABLE customers (
+  id SERIAL PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(120) UNIQUE,
   phone VARCHAR(20),
@@ -64,24 +96,24 @@ CREATE TABLE IF NOT EXISTS customers (
 );
 
 -- 5. Orders Table
-CREATE TABLE IF NOT EXISTS orders (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE orders (
+  id SERIAL PRIMARY KEY,
   customer_id INT NULL,
-  user_id INT NOT NULL, -- The staff/admin who processed the order
+  user_id INT NOT NULL, 
   total_amount DECIMAL(10, 2) NOT NULL,
   discount_amount DECIMAL(10, 2) DEFAULT 0.00,
   final_amount DECIMAL(10, 2) NOT NULL,
-  payment_method ENUM('Cash', 'Online', 'Card') DEFAULT 'Cash',
-  payment_status ENUM('Pending', 'Paid', 'Failed') DEFAULT 'Paid',
-  order_status ENUM('Pending', 'Completed', 'Cancelled') DEFAULT 'Completed',
+  payment_method payment_method_type DEFAULT 'Cash',
+  payment_status payment_status_type DEFAULT 'Paid',
+  order_status order_status_type DEFAULT 'Completed',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
 -- 6. Order Items Table
-CREATE TABLE IF NOT EXISTS order_items (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE order_items (
+  id SERIAL PRIMARY KEY,
   order_id INT NOT NULL,
   product_id INT NOT NULL,
   quantity INT NOT NULL,
@@ -92,28 +124,19 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 
 -- 7. Inventory Logs
-CREATE TABLE IF NOT EXISTS inventory_logs (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE inventory_logs (
+  id SERIAL PRIMARY KEY,
   product_id INT NOT NULL,
   user_id INT NOT NULL,
-  change_amount INT NOT NULL, -- Positive for addition, negative for sales
-  reason ENUM('Sale', 'Restock', 'Adjustment', 'Return') NOT NULL,
+  change_amount INT NOT NULL,
+  reason log_reason_type NOT NULL,
   notes TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- Sample Data for testing
-INSERT IGNORE INTO users (name, email, password, role) VALUES 
-('Admin User', 'admin@store.com', '$2b$10$YourHashedPasswordHere', 'Admin'); 
 
-INSERT IGNORE INTO categories (name, description) VALUES 
-('Electronics', 'Gadgets and devices'),
-('Groceries', 'Daily essential food items');
 
-INSERT IGNORE INTO products (name, category_id, price, cost_price, stock_quantity) VALUES 
-('Smartphone X', 1, 699.99, 500.00, 50),
-('Milk 1L', 2, 1.99, 1.20, 200);
 
 

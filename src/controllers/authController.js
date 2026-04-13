@@ -16,18 +16,18 @@ const signup = async (req, res) => {
       return res.status(400).json({ message: "Name, email and password are required." });
     }
 
-    const [existing] = await pool.query("SELECT id FROM users WHERE email = ?", [email]);
-    if (existing.length) {
+    const existing = await pool.query("SELECT id FROM users WHERE email = $1", [email]);
+    if (existing.rows.length) {
       return res.status(409).json({ message: "User already exists with this email." });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const [result] = await pool.query(
-      "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+    const result = await pool.query(
+      "INSERT INTO users (name, email, password, role) VALUES ($1, $2, $3, $4) RETURNING id",
       [name, email, hashedPassword, "Staff"]
     );
 
-    const user = { id: result.insertId, name, email, role: "Staff" };
+    const user = { id: result.rows[0].id, name, email, role: "Staff" };
 
     const token = createToken(user);
     res.status(201).json({ message: "Signup successful.", user, token });
@@ -43,12 +43,12 @@ const login = async (req, res) => {
       return res.status(400).json({ message: "Email and password are required." });
     }
 
-    const [users] = await pool.query("SELECT * FROM users WHERE email = ?", [email]);
-    if (!users.length) {
+    const result = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
+    if (result.rows.length === 0) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
 
-    const user = users[0];
+    const user = result.rows[0];
     const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) {
       return res.status(401).json({ message: "Invalid email or password." });
@@ -72,15 +72,15 @@ const forgotPassword = async (req, res) => {
       return res.status(400).json({ message: "Email is required." });
     }
 
-    const [users] = await pool.query("SELECT id, email FROM users WHERE email = ?", [email]);
-    if (!users.length) {
+    const result = await pool.query("SELECT id, email FROM users WHERE email = $1", [email]);
+    if (result.rows.length === 0) {
       return res.status(404).json({ message: "User not found." });
     }
 
     const token = crypto.randomBytes(32).toString("hex");
     const expiry = new Date(Date.now() + 15 * 60 * 1000);
 
-    await pool.query("UPDATE users SET reset_token = ?, reset_token_expiry = ? WHERE email = ?", [
+    await pool.query("UPDATE users SET reset_token = $1, reset_token_expiry = $2 WHERE email = $3", [
       token,
       expiry,
       email,
@@ -107,19 +107,19 @@ const resetPassword = async (req, res) => {
       return res.status(400).json({ message: "New password is required." });
     }
 
-    const [users] = await pool.query(
-      "SELECT id FROM users WHERE reset_token = ? AND reset_token_expiry > NOW()",
+    const result = await pool.query(
+      "SELECT id FROM users WHERE reset_token = $1 AND reset_token_expiry > NOW()",
       [token]
     );
 
-    if (!users.length) {
+    if (result.rows.length === 0) {
       return res.status(400).json({ message: "Invalid or expired reset token." });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     await pool.query(
-      "UPDATE users SET password = ?, reset_token = NULL, reset_token_expiry = NULL WHERE id = ?",
-      [hashedPassword, users[0].id]
+      "UPDATE users SET password = $1, reset_token = NULL, reset_token_expiry = NULL WHERE id = $2",
+      [hashedPassword, result.rows[0].id]
     );
 
     res.json({ message: "Password reset successful." });
